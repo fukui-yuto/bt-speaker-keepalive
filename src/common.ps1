@@ -1,7 +1,7 @@
 ﻿# 共通の名前・場所・関数。ほかのスクリプトから「. common.ps1」で読み込む。
 # 文字コード: BOM 付き UTF-8（Windows PowerShell 5.1 が日本語を正しく読むため）
 
-$AppVersion  = '1.0.0'
+$AppVersion  = '1.1.0'
 $AppName     = 'BtSpeakerKeepAlive'
 $DisplayName = 'スピーカーつなぎっぱなし'
 $TaskName    = 'BtSpeakerKeepAlive'
@@ -34,6 +34,12 @@ $Levels = [ordered]@{
 $SampleRate   = 44100
 $ChunkSeconds = 15   # 1 回に流す長さ。設定の変更はこの間隔で反映される
 
+# スピーカーによっては、つながってから一定時間（E-350BS は約 12 時間）で自分から切れる。
+# その少し前にこちらからつなぎ直して、スピーカー側の時間を数え直させる。
+$DefaultRefreshHours = 11.5
+# 切れているあいだ、PC 側からつなぎ直しを頼む間隔（秒）
+$ReconnectSeconds = 30
+
 # USB のセレクティブ サスペンド（電源オプションの GUID）
 $UsbSubGroup   = '2a737441-1930-4402-8d77-b2bebba308a3'
 $UsbSuspendKey = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
@@ -54,13 +60,15 @@ function Get-LastLogLine {
 }
 
 function Read-Settings {
-    $s = [pscustomobject]@{ deviceName = ''; level = 'normal'; freqHz = 20 }
+    $s = [pscustomobject]@{ deviceName = ''; level = 'normal'; freqHz = 20; refreshHours = $DefaultRefreshHours }
     if (Test-Path $SettingsPath) {
         try {
             $j = Get-Content $SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
             if ($null -ne $j.deviceName) { $s.deviceName = [string]$j.deviceName }
             if ($j.level -and $Levels.Contains([string]$j.level)) { $s.level = [string]$j.level }
             if ($j.freqHz -and [double]$j.freqHz -ge 5 -and [double]$j.freqHz -le 20000) { $s.freqHz = [double]$j.freqHz }
+            # 0 = 定期のつなぎ直しをしない。1〜48 時間で指定できる
+            if ($null -ne $j.refreshHours -and ([double]$j.refreshHours -eq 0 -or ([double]$j.refreshHours -ge 1 -and [double]$j.refreshHours -le 48))) { $s.refreshHours = [double]$j.refreshHours }
         } catch {
             Write-AppLog "設定ファイルが読めないので既定値で動きます: $($_.Exception.Message)"
         }
@@ -85,6 +93,9 @@ function Get-DeviceLabel([string]$DeviceName) {
 function Import-WaveOut {
     if (-not ('BtkWaveOut' -as [type])) {
         Add-Type -Path (Join-Path $PSScriptRoot 'WaveOut.cs')
+    }
+    if (-not ('BtkReconnect' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'BtReconnect.cs')
     }
 }
 

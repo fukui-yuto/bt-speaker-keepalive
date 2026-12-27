@@ -51,6 +51,15 @@ Check '設定の保存と読み込み' {
 }
 Check '壊れた設定は既定値' { Set-Content $SettingsPath '{ broken' -Encoding UTF8; (Read-Settings).level -eq 'normal' }
 Check '不正な強さは標準' { Set-Content $SettingsPath '{"level":"huge"}' -Encoding UTF8; (Read-Settings).level -eq 'normal' }
+Check 'つなぎ直しの間隔の既定値' { Remove-Item $SettingsPath -ErrorAction SilentlyContinue; (Read-Settings).refreshHours -eq 11.5 }
+Check 'つなぎ直しの間隔（0 は無効、範囲外は既定）' {
+    Set-Content $SettingsPath '{"refreshHours":0}' -Encoding UTF8; $a = (Read-Settings).refreshHours
+    Set-Content $SettingsPath '{"refreshHours":100}' -Encoding UTF8; $b = (Read-Settings).refreshHours
+    $a -eq 0 -and $b -eq 11.5
+}
+Check 'BtReconnect.cs のコンパイル' { [bool]('BtkReconnect' -as [type]) }
+Check '再生エンドポイントの列挙' { $e = [BtkReconnect]::ListEndpoints(); Write-Host "     エンドポイント: $($e.Count) 件"; $e.Count -ge 0 }
+Check '無い名前のつなぎ直しは失敗を返す' { [BtkReconnect]::Send('no-such-device-xyz', $true) -eq 'endpoint not found' }
 Check '記録の書き込み' { Write-AppLog 'テスト'; (Get-LastLogLine) -like '*テスト' }
 Check '省電力の状態を読める' { $st = Get-PowerStatus; Write-Host "     省電力: $st"; $st -in 'applied', 'partial', 'none' }
 Check 'USB サスペンド値を読める' { $v = Get-UsbSuspendValues; $null -ne $v[0] -and $null -ne $v[1] }
